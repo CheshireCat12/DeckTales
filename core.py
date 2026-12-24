@@ -4,9 +4,8 @@ Logic shared by the Anki add-on and the daily job in daily/.
 The daily job runs without desktop Anki, so this module must not import aqt.
 """
 
+import html
 import re
-
-from anki.utils import strip_html
 
 
 def remove_furigana(text: str) -> str:
@@ -26,6 +25,22 @@ def clean_pitch(word: str) -> str:
     return cleaned_word
 
 
+def strip_field_html(value: str) -> str:
+    """
+    Return a field's text without HTML tags, entities or sound tags.
+
+    anki.utils.strip_html is not used because it needs the desktop app's language
+    setup, which the daily job doesn't have.
+    """
+    text = re.sub(r"<!--.*?-->", "", value, flags=re.DOTALL)
+    text = re.sub(r"<(style|script)\b.*?</\1\s*>", "", text, flags=re.DOTALL | re.IGNORECASE)
+    # Line breaks and block tags separate words, so they become spaces
+    text = re.sub(r"<br\s*/?>|</?(div|p|li)\b[^>]*>", " ", text, flags=re.IGNORECASE)
+    text = re.sub(r"<[^>]*>", "", text)
+    text = re.sub(r"\[sound:[^\]]*\]", "", text)
+    return html.unescape(text)
+
+
 def clean_field(value: str) -> str:
     """
     Return a note field's text without HTML or pitch accent symbols.
@@ -33,8 +48,7 @@ def clean_field(value: str) -> str:
     Anki fields often hold formatting such as '<b>' or '&nbsp;', which must not
     reach the prompt or be rendered as HTML in the word list.
     """
-    # strip_html also turns entities such as '&nbsp;' back into characters
-    text = clean_pitch(strip_html(value)).replace("\xa0", " ")
+    text = clean_pitch(strip_field_html(value)).replace("\xa0", " ")
     return " ".join(text.split())
 
 

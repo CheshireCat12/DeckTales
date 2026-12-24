@@ -2,23 +2,79 @@
 
 import os
 import sys
+import threading
+from contextlib import contextmanager
 from time import sleep
 
-# Add the 'vendor' folder to Python's search path so the bundled dependencies are found
+from .utils import DEBUG
+
 addon_dir = os.path.dirname(__file__)
 vendor_dir = os.path.join(addon_dir, "vendor")
-if vendor_dir not in sys.path:
-    sys.path.insert(0, vendor_dir)
 
-# If google was already imported, remove it from cache so that `google.genai`
-# is looked up in the vendor folder rather than in the previously loaded package
-if "google" in sys.modules:
-    del sys.modules["google"]
+# sys.path is shared by every thread, so only one thread may change it at a time.
+# The count lets several API calls run at once: the folder is removed when the last one ends.
+_vendor_lock = threading.Lock()
+_vendor_users = 0
+_vendor_inserted = False  # whether this module put the folder on sys.path
 
-from dotenv import load_dotenv
-from google import genai
 
-from .utils import DEBUG
+@contextmanager
+def vendored_imports():
+    """
+    Put the bundled 'vendor' folder first on Python's search path, only while inside the block.
+
+    The folder is not left on the path, so that Anki and other add-ons keep importing
+    their own versions of libraries that are also bundled here. Imports made inside
+    the block stay loaded afterwards.
+    """
+    global _vendor_users, _vendor_inserted
+    with _vendor_lock:
+        if _vendor_users == 0 and vendor_dir not in sys.path:
+            sys.path.insert(0, vendor_dir)
+            _vendor_inserted = True
+        _vendor_users += 1
+
+        # Anki has usually imported `google` already (for google.protobuf). Rather than
+        # removing it from sys.modules, which can break code that later imports
+        # google.protobuf, add the vendored folder to the package's own search path.
+        # A namespace package recomputes that path from sys.path, so this is only
+        # needed for a regular one.
+        google_package = sys.modules.get("google")
+        vendored_google = os.path.join(vendor_dir, "google")
+        if (
+            google_package is not None
+            and os.path.isdir(vendored_google)
+            and vendored_google not in list(getattr(google_package, "__path__", []))
+        ):
+            google_package.__path__.append(vendored_google)
+
+    try:
+        yield
+    finally:
+        with _vendor_lock:
+            _vendor_users -= 1
+            if _vendor_users == 0 and _vendor_inserted:
+                sys.path.remove(vendor_dir)
+                _vendor_inserted = False
+
+
+def _gemini_client():
+    """Import the bundled Gemini library and return a client using the key from the add-on's .env."""
+    try:
+        from dotenv import load_dotenv
+        from google import genai
+    except ImportError as error:
+        raise RuntimeError(
+            "DeckTales could not load its bundled libraries. Install them into the "
+            f"add-on's vendor folder ({vendor_dir}), for example with:\n"
+            "pip install --target vendor google-genai python-dotenv"
+        ) from error
+
+    # Read the API key from the add-on's own .env file, whatever the working directory
+    load_dotenv(os.path.join(addon_dir, ".env"))
+
+    # The client reads the API key from `GOOGLE_API_KEY` or `GEMINI_API_KEY`.
+    return genai.Client()
 
 
 class APICaller:
@@ -91,16 +147,14 @@ class APICaller:
                 self.story_cache[cache_key] = debug_response
                 sleep(3)  # simulate network latency
             else:
-                # Load the API key from the add-on's .env file into the environment
-                load_dotenv()
-
-                # The client reads the API key from `GOOGLE_API_KEY` or `GEMINI_API_KEY`.
-                client = genai.Client()
-
-                response = client.models.generate_content(
-                    model=model,
-                    contents=prompt,
-                )
+                # The library may import more of its bundled dependencies while it
+                # works, so the request is made inside the block too
+                with vendored_imports():
+                    client = _gemini_client()
+                    response = client.models.generate_content(
+                        model=model,
+                        contents=prompt,
+                    )
 
                 self.story_cache[cache_key] = response.text
 

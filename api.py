@@ -18,7 +18,7 @@ if "google" in sys.modules:
 from dotenv import load_dotenv
 from google import genai
 
-from decktales.utils import DEBUG
+from .utils import DEBUG
 
 
 class APICaller:
@@ -27,24 +27,22 @@ class APICaller:
     def __init__(self):
         self.story_cache = {}  # maps (prompt, model) to the raw API response
 
-    def call(self, prompt: str, model: str) -> str:
+    def call(self, prompt: str, model: str, refresh: bool = False) -> str:
         """
-        Return the raw API response, calling the API only on a cache miss.
-
-        Editing the prompt therefore produces a new story, while sending the
-        same prompt to the same model again returns the stored one.
+        Return the raw API response, calling the API only on a cache miss or a refresh.
 
         Args:
             prompt: Full prompt to send to the API.
             model: Identifier of the AI model to use.
+            refresh: Ignore any stored response and ask the API for a new one.
 
         Returns:
             The raw response text, in the ##SECTION## format described in prompt.py.
         """
         cache_key = (prompt, model)
 
-        # API call if not cached yet
-        if cache_key not in self.story_cache:
+        # API call if not cached yet, or if a new story was asked for
+        if refresh or cache_key not in self.story_cache:
             if DEBUG:
                 # Canned response: lets the UI be tested without using any API quota
                 debug_response = """##SELECTED_WORDS##
@@ -93,8 +91,6 @@ class APICaller:
                 self.story_cache[cache_key] = debug_response
                 sleep(3)  # simulate network latency
             else:
-                print("API call")
-
                 # Load the API key from the add-on's .env file into the environment
                 load_dotenv()
 

@@ -47,7 +47,7 @@ GOOGLE_API_KEY=your_key_here
 
 1. After installation, a new item “DeckTales” appears in the Anki tools menu. Click it.
 2. In the left panel, choose a deck from the dropdown.
-3. A dialog will show you all the fields (note types) that exist in that deck. Pick the fields you want to use – typically “Kanki” and “Furigana” (or “Front” / “Back”).
+3. A dialog will show you all the fields (note types) that exist in that deck. Pick the fields you want to use – typically “Kanji” and “Furigana” (or “Front” / “Back”).
 4. Adjust the other settings (model, batch size, etc.) and click **Apply**.
 
 ---

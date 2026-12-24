@@ -1,5 +1,7 @@
 """Builds the prompt that asks the AI for a story from a batch of vocabulary."""
 
+from .utils import format_word_for_prompt
+
 
 class PromptGenerator:
     """Generates story prompts using the same settings for every batch."""
@@ -7,19 +9,16 @@ class PromptGenerator:
     def __init__(
         self,
         vocab_level: str,
-        story_theme: str,
         story_length_factor: int,
         selection_ratio: float,
     ) -> None:
         """
         Args:
             vocab_level: JLPT level used for the story, like "N4".
-            story_theme: Currently unused: the prompt asks the AI to choose a theme.
             story_length_factor: Requested story length, in words per vocabulary card.
             selection_ratio: Fraction (0..1) of the words the AI should use in the story.
         """
         self.vocab_level = vocab_level
-        self.story_theme = story_theme
         self.story_length_factor = story_length_factor
         self.selection_ratio = selection_ratio
 
@@ -28,6 +27,9 @@ class PromptGenerator:
 
         # Always ask for at least one word, even for small batches or low ratios
         target_word_count = max(int(len(words) * self.selection_ratio), 1)
+
+        # One word per line, its fields separated by dashes
+        vocabulary_list = "\n".join(format_word_for_prompt(word) for word in words)
 
         prompt = f"""# SYSTEM PROMPT
 You are an experienced Japanese teacher who believes in immersion through reading. You also write short, engaging stories for learners ({self.vocab_level} level). Your stories are grammatically simple, use furigana for all kanji, and avoid gender/occupational stereotypes.
@@ -40,7 +42,7 @@ I am an {self.vocab_level} learner using Anki. Today I have these {len(words)} v
 1. **Select about {target_word_count} words** from the list that can naturally appear together in one short story (e.g., around a single theme or location).
 2. **Write a {len(words) * self.story_length_factor} word story** using those selected words.
 3. The story must be **easy and engaging to read**, with **{self.vocab_level}‑level grammar** and **short sentences**.
-4. Use the writing style of graded books such as tadoku graded books, satory reader and genki japanese reader.
+4. Use the writing style of graded books such as tadoku graded books, Satori Reader and the Genki readers.
 5. **Furigana format**: For every kanji, write the reading in parentheses **immediately after** the kanji.
 ✅ Example: 私(わたし)は 昨日(きのう) 友達(ともだち)と 公園(こうえん)へ 行(い)きました。
 ❌ Wrong: only adding readings for target words, or putting readings only once.
@@ -48,7 +50,7 @@ I am an {self.vocab_level} learner using Anki. Today I have these {len(words)} v
 ---
 
 ### Vocabulary List (select about {target_word_count} from here)
-{words[:]}
+{vocabulary_list}
 ---
 
 ### Output Format – STRICT REQUIREMENTS

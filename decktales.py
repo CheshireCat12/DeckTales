@@ -22,13 +22,14 @@ from aqt.qt import (
     QWidget,
 )
 
-from decktales.api import APICaller
-from decktales.prompt import PromptGenerator
-from decktales.utils import (
+from .api import APICaller
+from .prompt import PromptGenerator
+from .utils import (
     APP_STYLESHEET,
     EDITOR_STYLESHEET,
     MultiSelectDialog,
     PromptDialog,
+    deck_search,
     format_words,
     get_due_words,
     make_help_label,
@@ -293,8 +294,14 @@ class DecktalesWindow(QWidget):
 
         # ===== Field selection (dialog opens once a deck is chosen) =====
         self.selected_field_names = []  # names of the note fields chosen by the user
+        self.deck_field_names = []  # all field names of the chosen deck's note type
         self.selected_fields_label = QLabel("None selected yet")
         self.selected_fields_label.setWordWrap(True)
+
+        # Lets the fields be chosen again without switching to another deck
+        self.choose_fields_button = QPushButton("Choose Fields…")
+        self.choose_fields_button.setEnabled(False)
+        self.choose_fields_button.clicked.connect(self._choose_fields)
 
         self._add_setting_card(
             "Fields",
@@ -303,6 +310,7 @@ class DecktalesWindow(QWidget):
             "mean when it has several readings. Any others, such as a meaning, are "
             "sent to the model but not displayed.",
             self.selected_fields_label,
+            self.choose_fields_button,
         )
 
         # Connect deck change to field selection dialog
@@ -334,7 +342,8 @@ class DecktalesWindow(QWidget):
 
         # ===== Vocabulary level (JLPT N1 to N5) =====
         self.vocab_level_combobox = QComboBox()
-        for jlpt_level in range(1, 6):
+        # Listed from easiest to hardest, so N5 is the default
+        for jlpt_level in range(5, 0, -1):
             self.vocab_level_combobox.addItem(f"N{jlpt_level}")
 
         self._add_setting_card(
@@ -384,28 +393,36 @@ class DecktalesWindow(QWidget):
         if not deck_name:
             return
 
-        # Search for any card in the deck (including subdecks)
-        query = f'"deck:{deck_name}"'
-        card_ids = mw.col.find_cards(query)
+        # The previous deck's fields may not exist in this one
+        self.selected_field_names = []
+        self.deck_field_names = []
+        self.apply_button.setEnabled(False)
+
+        # Search for any card in the deck (the search includes subdecks)
+        card_ids = mw.col.find_cards(deck_search(deck_name))
         if not card_ids:
-            # Try including subdecks explicitly if the above didn't work
-            card_ids = mw.col.find_cards(f'deck:"{deck_name}" OR deck:"{deck_name}::*"')
-        if not card_ids:
-            # No cards at all – clear the selection and say so in the label
-            self.selected_field_names = []
+            # No cards at all – say so in the label
             self.selected_fields_label.setText("This deck has no cards")
-            self.apply_button.setEnabled(False)
+            self.choose_fields_button.setEnabled(False)
             return
 
         # The first card's note supplies the field names, so this assumes
         # that the whole deck uses a single note type
         card = mw.col.get_card(card_ids[0])
         note = mw.col.get_note(card.nid)
-        field_names = list(note.keys())
+        self.deck_field_names = list(note.keys())
+        self.choose_fields_button.setEnabled(True)
 
-        # Open multi‑selection dialog
+        self._choose_fields()
+
+    def _choose_fields(self) -> None:
+        """
+        Open the field picker for the chosen deck and store the fields picked, in click order.
+
+        Cancelling, or picking nothing, keeps the previous choice.
+        """
         chosen_fields = MultiSelectDialog.get_items(
-            field_names,
+            self.deck_field_names,
             title="Choose fields to process",
             parent=self,
             help_text=(
@@ -413,16 +430,14 @@ class DecktalesWindow(QWidget):
                 "Fields are used in the order you click them."
             ),
         )
-
         if chosen_fields:
             self.selected_field_names = chosen_fields
-        else:
-            # Default to the first field if nothing was selected or the dialog was cancelled
-            self.selected_field_names = [field_names[0]]
 
-        # Update the label
-        self.selected_fields_label.setText(", ".join(self.selected_field_names))
-        self.apply_button.setEnabled(True)
+        if self.selected_field_names:
+            self.selected_fields_label.setText(", ".join(self.selected_field_names))
+        else:
+            self.selected_fields_label.setText("None selected yet")
+        self.apply_button.setEnabled(bool(self.selected_field_names))
 
     def _on_apply_clicked(self):
         """
@@ -488,7 +503,6 @@ class DecktalesWindow(QWidget):
         # Prompt generator (builds the text prompt for the AI)
         prompt_generator = PromptGenerator(
             vocab_level=vocab_level,
-            story_theme="",
             story_length_factor=story_length_factor,
             selection_ratio=selection_ratio,
         )
@@ -582,6 +596,7 @@ class DecktalesWindow(QWidget):
                     batch_prompts=batch_prompts,
                     model=model,
                     show_furigana_button=show_furigana_button,
+                    generate_story_button=generate_story_button,
                     story_editor=story_editor,
                     api_client=api_client,
                 )
@@ -601,7 +616,9 @@ class DecktalesWindow(QWidget):
         """
         Open a dialog to edit the prompt for a specific batch and update the list in place.
         """
-        modified_prompt = PromptDialog.get_items(prompt=batch_prompts[batch_index])
+        modified_prompt = PromptDialog.get_items(
+            prompt=batch_prompts[batch_index], parent=self
+        )
         if modified_prompt:
             batch_prompts[batch_index] = modified_prompt
 
@@ -611,6 +628,7 @@ class DecktalesWindow(QWidget):
         batch_prompts: list[str],
         model: str,
         show_furigana_button: QPushButton,
+        generate_story_button: QPushButton,
         story_editor: QTextEdit,
         api_client: APICaller,
     ) -> None:
@@ -627,6 +645,7 @@ class DecktalesWindow(QWidget):
             batch_prompts: List of prompt strings corresponding to each batch.
             model: AI model identifier to use (e.g., "gemini-2.0-flash").
             show_furigana_button: Toggle button controlling whether furigana should be displayed.
+            generate_story_button: The button that was clicked, relabelled once a story is shown.
             story_editor: QTextEdit where the generated story will be shown.
             api_client: Instance of APICaller used to make the API request.
         """
@@ -637,12 +656,15 @@ class DecktalesWindow(QWidget):
 
         batch_prompt = batch_prompts[batch_index]
 
+        # Once a story is shown, clicking again asks for a new one instead of the stored one
+        refresh = bool(story_editor.property("story_text"))
+
         # `op` runs on a background thread; `success` and `failure` run back on the UI thread
         story_query_op = QueryOp(
             parent=self,
-            op=lambda col: api_client.call(batch_prompt, model),
+            op=lambda col: api_client.call(batch_prompt, model, refresh=refresh),
             success=lambda text: self.on_generation_done(
-                text, show_furigana_button, story_editor
+                text, show_furigana_button, generate_story_button, story_editor
             ),
         )
         story_query_op.failure(
@@ -657,6 +679,7 @@ class DecktalesWindow(QWidget):
         self,
         raw_response: str,
         show_furigana_button: QPushButton,
+        generate_story_button: QPushButton,
         story_editor: QTextEdit,
     ) -> None:
         """
@@ -665,6 +688,7 @@ class DecktalesWindow(QWidget):
         Args:
             raw_response: Full text returned by the API (should contain ##STORY## section).
             show_furigana_button: Toggle button controlling furigana visibility.
+            generate_story_button: Button relabelled to show that clicking again gives a new story.
             story_editor: QTextEdit where the story will be set as HTML.
         """
         # Extract the story section from the structured API output
@@ -673,6 +697,12 @@ class DecktalesWindow(QWidget):
         # Keep the full story on the editor so the toggle can redisplay it without a new API call
         story_editor.setProperty("story_text", sections.get("STORY", ""))
         self._display_story(story_editor, show_furigana_button.isChecked())
+
+        if story_editor.property("story_text"):
+            generate_story_button.setText("New Story")
+            generate_story_button.setToolTip(
+                "Ask the model for a different story from this batch."
+            )
 
     def _display_story(self, story_editor: QTextEdit, show_furigana: bool) -> None:
         """
@@ -691,8 +721,9 @@ class DecktalesWindow(QWidget):
         if not show_furigana:
             story_text = remove_furigana(story_text)
 
-        # The editor renders HTML, where plain newlines would not create paragraph breaks
-        story_text = story_text.replace("\n\n", "<br><br>")
+        # The model's text is escaped so it can't be read as HTML; then, because the
+        # editor renders HTML, newlines are turned into line breaks
+        story_text = escape(story_text).replace("\n", "<br>")
 
         story_editor.setHtml(story_text)
 

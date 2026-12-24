@@ -8,7 +8,7 @@ from aqt.qt import QAction
 # Helper that connects a Qt signal to a callback
 from aqt.utils import qconnect
 
-from decktales.decktales import DecktalesWindow
+from .decktales import DecktalesWindow
 
 
 def init_decktales_window() -> None:

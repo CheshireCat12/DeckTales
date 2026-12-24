@@ -1,2 +1,8 @@
+# Provided by Anki itself (for development / type checking only)
 aqt
 anki
+
+# Bundled into the add-on's vendor/ folder, e.g.:
+#   pip install --target vendor google-genai python-dotenv
+google-genai
+python-dotenv

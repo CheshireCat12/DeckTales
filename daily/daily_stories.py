@@ -32,7 +32,7 @@ from math import ceil
 from pathlib import Path
 from typing import Callable
 
-# core.py and prompt.py live in the folder above this one
+# core.py, languages.py and prompt.py live in the folder above this one
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from anki.collection import Collection
@@ -40,6 +40,7 @@ from anki.errors import SyncError, SyncErrorKind
 from anki.sync_pb2 import SyncAuth, SyncStatusResponse
 
 from core import collect_due_words, parse_sections, remove_furigana
+from languages import DEFAULT_LANGUAGE, Language, get_language
 from prompt import PromptGenerator
 
 CONFIG_DIR = Path.home() / ".config" / "decktales"
@@ -75,6 +76,18 @@ def load_config(path: Path) -> dict:
         raise SystemExit(f"Settings file not found: {path}\nSee README.md to create it.")
     with open(path, "rb") as config_file:
         return tomllib.load(config_file)
+
+
+def story_language(config: dict) -> Language:
+    """Return the language in the settings, checking that the level is one of its levels."""
+    language = get_language(config["story"].get("language", DEFAULT_LANGUAGE))
+    level = config["story"]["vocab_level"]
+    if str(level).upper() not in language.levels:
+        raise ValueError(
+            f"vocab_level {level!r} is not a {language.name} level. "
+            f"Choose one of: {', '.join(language.levels)}"
+        )
+    return language
 
 
 def load_secrets(path: Path) -> dict:
@@ -247,7 +260,8 @@ def generate_stories(due_words: list, config: dict, api_key: str) -> list[dict]:
     story_settings = config["story"]
     batch_size = story_settings["batch_size"]
     prompt_generator = PromptGenerator(
-        vocab_level=story_settings["vocab_level"],
+        language=story_language(config),
+        vocab_level=str(story_settings["vocab_level"]).upper(),
         story_length_factor=story_settings["story_length_factor"],
         selection_ratio=story_settings["selection_ratio"],
     )
@@ -276,7 +290,7 @@ def generate_stories(due_words: list, config: dict, api_key: str) -> list[dict]:
 
 
 def format_word_line(word_fields: tuple) -> str:
-    """Format a card as plain text: the word, then its reading if it has one."""
+    """Format a card as plain text: the word, then its reading or meaning if it has one."""
     word = word_fields[0]
     reading = word_fields[1] if len(word_fields) > 1 else ""
     return f"{word} ({reading})" if reading else word
@@ -287,11 +301,11 @@ def story_text_for_email(story: dict, show_furigana: bool) -> str:
     return story["story"] if show_furigana else remove_furigana(story["story"])
 
 
-def build_plain_body(stories: list[dict], show_furigana: bool) -> str:
+def build_plain_body(stories: list[dict], show_furigana: bool, word_separator: str) -> str:
     """Build the plain text version of the email."""
     blocks = []
     for number, story in enumerate(stories, start=1):
-        words = "、".join(format_word_line(word_fields) for word_fields in story["words"])
+        words = word_separator.join(format_word_line(word_fields) for word_fields in story["words"])
         if "error" in story:
             blocks.append(f"Story {number}: could not be generated\n{story['error']}\n\nWords: {words}")
         else:
@@ -300,11 +314,13 @@ def build_plain_body(stories: list[dict], show_furigana: bool) -> str:
     return "\n\n----------\n\n".join(blocks)
 
 
-def build_html_body(stories: list[dict], show_furigana: bool) -> str:
+def build_html_body(stories: list[dict], show_furigana: bool, word_separator: str) -> str:
     """Build the HTML version of the email. All text is escaped, as cards can contain markup."""
     blocks = []
     for number, story in enumerate(stories, start=1):
-        words = "、".join(escape(format_word_line(word_fields)) for word_fields in story["words"])
+        words = word_separator.join(
+            escape(format_word_line(word_fields)) for word_fields in story["words"]
+        )
         words_html = f"<p style='color:#666;font-size:14px;'>{words}</p>"
         if "error" in story:
             blocks.append(
@@ -344,6 +360,7 @@ def send_email(config: dict, app_password: str, subject: str, plain: str, html: 
 def run_job(config: dict, secrets: dict, dry_run: bool) -> int:
     """Do the daily work and return the exit code: 1 if any story failed, otherwise 0."""
     today = date.today().isoformat()
+    language = story_language(config)  # checked first, before downloading anything
     api_key = require_secret(secrets, "GEMINI_API_KEY")
     auth = make_sync_auth(require_secret(secrets, "ANKIWEB_HKEY"), config)
 
@@ -363,23 +380,23 @@ def run_job(config: dict, secrets: dict, dry_run: bool) -> int:
     if due_words:
         stories = generate_stories(due_words, config, api_key)
         generated_count = sum("error" not in story for story in stories)
-        subject = f"DeckTales {today}: {generated_count} of {len(stories)} stories"
+        subject = f"DeckTales {language.name} {today}: {generated_count} of {len(stories)} stories"
         show_furigana = config["story"].get("show_furigana", True)
-        plain = build_plain_body(stories, show_furigana)
-        html = build_html_body(stories, show_furigana)
+        plain = build_plain_body(stories, show_furigana, language.word_separator)
+        html = build_html_body(stories, show_furigana, language.word_separator)
         if due_count > len(due_words):
             note = f"{due_count} words were due. This email covers the first {max_cards} (max_cards)."
             plain = f"{note}\n\n{plain}"
             html = html.replace("<body>", f"<body><p>{escape(note)}</p>", 1)
         exit_code = 0 if generated_count == len(stories) else 1
     else:
-        subject = f"DeckTales {today}: nothing due"
+        subject = f"DeckTales {language.name} {today}: nothing due"
         plain = f"No cards are due in {config['anki']['deck']} today."
         html = None
         exit_code = 0
 
     if dry_run:
-        output_path = COLLECTION_PATH.parent / f"dry-run-{today}.html"
+        output_path = COLLECTION_PATH.parent / f"dry-run-{language.name.lower()}-{today}.html"
         output_path.write_text(html or plain, encoding="utf-8")
         print(f"Dry run: not sent. Subject: {subject}\nSaved to {output_path}")
     else:

@@ -22,17 +22,21 @@ from .core import (  # noqa: F401
     parse_sections,
     remove_furigana,
 )
+from .languages import Language
 
 # When True, APICaller returns a canned response instead of calling the real API
 DEBUG = False
 
-# Style for text editors that display Japanese: lists fonts with good CJK coverage.
-EDITOR_STYLESHEET = """
-    QTextEdit {
-        font-family: "Hiragino Mincho ProN", "Hiragino Kaku Gothic ProN", "Yu Gothic", "Meiryo", "Noto Sans CJK JP", sans-serif;
+
+def editor_stylesheet(language: Language) -> str:
+    """Return the style for text editors that display this language, using fonts suited to it."""
+    return f"""
+    QTextEdit {{
+        font-family: {language.editor_fonts};
         font-size: 18pt;
-    }
+    }}
 """
+
 
 # Style for the whole window. Colors come from palette() so that it follows
 # Anki's light or dark theme instead of fixing colors of its own.
@@ -295,7 +299,7 @@ class MultiSelectDialog(QDialog):
 class PromptDialog(QDialog):
     """A dialog that lets the user view and edit a prompt before it is sent to the AI."""
 
-    def __init__(self, prompt: str, parent: QWidget = None):
+    def __init__(self, prompt: str, language: Language, parent: QWidget = None):
         super().__init__(parent)
 
         self.prompt = prompt
@@ -315,7 +319,7 @@ class PromptDialog(QDialog):
         layout = QVBoxLayout()
 
         self.prompt_editor = QTextEdit()
-        self.prompt_editor.setStyleSheet(EDITOR_STYLESHEET)
+        self.prompt_editor.setStyleSheet(editor_stylesheet(language))
         self.prompt_editor.setPlainText(self.prompt)
 
         layout.addWidget(
@@ -333,12 +337,12 @@ class PromptDialog(QDialog):
         return self.prompt_editor.toPlainText()
 
     @staticmethod
-    def get_items(prompt: str, parent: QWidget = None) -> str:
+    def get_items(prompt: str, language: Language, parent: QWidget = None) -> str:
         """
         Convenience static method: create, show, and return prompt.
         Returns the modified prompt string (unchanged if cancelled).
         """
-        dialog = PromptDialog(prompt=prompt, parent=parent)
+        dialog = PromptDialog(prompt=prompt, language=language, parent=parent)
         if dialog.exec() == QDialog.DialogCode.Accepted:
             return dialog.get_prompt()
         return prompt

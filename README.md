@@ -1,6 +1,6 @@
 # DeckTales
 
-DeckTales turns your due Anki vocabulary cards into short, engaging Japanese stories. Instead of memorising words in isolation, you see them used in context.
+DeckTales turns your due Anki vocabulary cards into short, engaging stories in Japanese or German. Instead of memorising words in isolation, you see them used in context.
 
 You can use it in two ways:
 
@@ -18,9 +18,9 @@ Spaced repetition is great for memorising facts, but words learned without conte
 ## How it works
 
 1. DeckTales gathers the notes with cards due for review in a deck, including its subdecks. A note with several due cards is used once.
-2. It reads the fields you chose, usually the word and its reading, and removes HTML and pitch accent marks.
+2. It reads the fields you chose, usually the word and its reading (Japanese) or meaning (German), and removes HTML and pitch accent marks.
 3. It splits the words into batches and asks Gemini for one story per batch. Gemini picks a theme and the words that fit it best.
-4. Every kanji in the story is followed by its reading in parentheses, like `猫(ねこ)`. You can show or hide these readings.
+4. In Japanese stories, every kanji is followed by its reading in parentheses, like `猫(ねこ)`. You can show or hide these readings.
 
 ---
 
@@ -75,21 +75,21 @@ To update later, run `git pull` in the add-on folder and restart Anki.
 ### Use
 
 1. Click **DeckTales** in Anki's menu bar.
-2. In **Deck**, choose a deck. Its due cards, including those in subdecks, supply the words.
-3. A dialog lists the deck's fields. **Click the word field first**, then its reading if you have one. Any other field you add, such as a meaning, is sent to Gemini but not shown. To change your choice later, click **Choose Fields…**.
+2. Choose the **Language** you are learning, then a **Deck**. Its due cards, including those in subdecks, supply the words.
+3. A dialog lists the deck's fields. **Click the word field first**, then its reading (Japanese) or meaning (German) if you have one. Any other field you add is sent to Gemini but not shown. To change your choice later, click **Choose Fields…**.
 4. Adjust the other settings:
 
    | Setting | What it does |
    |---|---|
    | LLM Model | The Gemini model that writes the story. Hover over a model for a description. |
-   | Level Vocabulary | Your JLPT level, from N5 (easiest) to N1 (hardest), which sets how difficult the grammar is. |
-   | Batch Size | How many cards go into each story. 50 due cards at a size of 20 make 3 stories. |
+   | Level Vocabulary | Your level, which sets how difficult the grammar is: JLPT N5 (easiest) to N1 for Japanese, CEFR A1 (easiest) to C2 for German. |
+   | Batch Size | How many cards go into each story. 50 due cards at a size of 20 make 3 stories. Starts at 20 for Japanese (up to 40) and 40 for German (up to 100). |
    | Word Selection | The share of each batch the story should use. Words that don't fit the story are left out. |
    | Story Length | Target length, in words per card: 20 cards at 10 words ask for a 200-word story. |
 
 5. Click **Apply**. DeckTales creates one tab per batch, each with:
    - **Vocabulary**: the batch's words.
-   - **Show Hiragana**: shows or hides the reading after each kanji.
+   - **Show Hiragana**: shows or hides the reading after each kanji (Japanese only).
    - **Edit Prompt**: changes the instructions sent to Gemini for this batch, for example to ask for a particular theme. Keep the `##STORY##` section in the requested output, as the story is read from it.
    - **Generate Story**: asks Gemini for the story. Once a story is shown, the button reads **New Story** and asks for a different one.
 
@@ -132,14 +132,15 @@ You'll need a Gmail account to send from, an AnkiWeb account, and a Gemini API k
    | Setting | What it does |
    |---|---|
    | `anki.deck` | The deck to use, including its subdecks. |
-   | `anki.fields` | The fields to read: the word first, then its reading if you have one. |
+   | `anki.fields` | The fields to read: the word first, then its reading (Japanese) or meaning (German) if you have one. |
+   | `story.language` | `japanese` or `german`. Japanese if left out. |
    | `story.model` | The Gemini model, such as `gemini-3.8-flash`. |
-   | `story.vocab_level` | Your JLPT level, from `N5` (easiest) to `N1` (hardest). |
-   | `story.batch_size` | Cards per story. |
+   | `story.vocab_level` | Your level: `N5` (easiest) to `N1` for Japanese, `A1` (easiest) to `C2` for German. |
+   | `story.batch_size` | Cards per story. For German, 40 or more gives longer stories that cover more words. |
    | `story.selection_ratio` | The share of each batch the story should use, from 0 to 1. |
    | `story.story_length_factor` | Target story length, in words per card. |
    | `story.max_cards` | Daily limit on cards, which also limits Gemini requests. |
-   | `story.show_furigana` | `false` removes the readings from the email. |
+   | `story.show_furigana` | `false` removes the readings from the email (Japanese only). |
    | `email.from` | The Gmail address that sends the email. |
    | `email.to` | Where to send the stories. |
 
@@ -180,6 +181,35 @@ You'll need a Gmail account to send from, an AnkiWeb account, and a Gemini API k
    ```
 
 To update later, run `git pull` in `~/decktales`.
+
+### Get emails for two languages
+
+Each settings file covers one deck and one language, so add a second file. You'll get one email per language.
+
+1. Copy your settings, then edit the copy's `deck`, `fields`, `language` and `vocab_level`:
+
+   ```sh
+   cp ~/.config/decktales/config.toml ~/.config/decktales/german.toml
+   nano ~/.config/decktales/german.toml
+   ```
+
+2. Test it. The secrets and AnkiWeb login are shared:
+
+   ```sh
+   cd ~/decktales/daily
+   .venv/bin/python daily_stories.py run --dry-run --config ~/.config/decktales/german.toml
+   ```
+
+3. In `~/.config/systemd/user/decktales-daily.service`, replace the `ExecStart` line with these two:
+
+   ```ini
+   ExecStart=-%h/decktales/daily/.venv/bin/python %h/decktales/daily/daily_stories.py run
+   ExecStart=%h/decktales/daily/.venv/bin/python %h/decktales/daily/daily_stories.py run --config %h/.config/decktales/german.toml
+   ```
+
+   They run one after the other, which matters because they share the downloaded collection. The `-` lets the second run even if the first fails.
+
+4. Run `systemctl --user daemon-reload`.
 
 ### Everyday use
 

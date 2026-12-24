@@ -23,13 +23,14 @@ from aqt.qt import (
 )
 
 from .api import APICaller
+from .languages import DEFAULT_LANGUAGE, LANGUAGES, Language
 from .prompt import PromptGenerator
 from .utils import (
     APP_STYLESHEET,
-    EDITOR_STYLESHEET,
     MultiSelectDialog,
     PromptDialog,
     deck_search,
+    editor_stylesheet,
     format_words,
     get_due_words,
     make_help_label,
@@ -270,8 +271,24 @@ class DecktalesWindow(QWidget):
     def _init_menu(self):
         """
         Create and arrange all control widgets in the left settings panel.
-        Includes deck selection, field selection, model, vocabulary level, and sliders.
+        Includes language, deck and field selection, model, vocabulary level, and sliders.
         """
+
+        # ===== Language selection =====
+        # Comes first because the field picker, opened by choosing a deck, depends on it
+        self.language_combobox = QComboBox()
+        for language_key, language in LANGUAGES.items():
+            self.language_combobox.addItem(language.name, language_key)
+        self.language_combobox.setCurrentIndex(
+            self.language_combobox.findData(DEFAULT_LANGUAGE)
+        )
+
+        self._add_setting_card(
+            "Language",
+            "The language you are learning, which the story is written in. "
+            "Choose it before the deck.",
+            self.language_combobox,
+        )
 
         # ===== Deck selection =====
         self.deck_combobox = QComboBox()
@@ -303,12 +320,9 @@ class DecktalesWindow(QWidget):
         self.choose_fields_button.setEnabled(False)
         self.choose_fields_button.clicked.connect(self._choose_fields)
 
-        self._add_setting_card(
+        self.fields_help_label = self._add_setting_card(
             "Fields",
-            "The card fields sent to the model. The first one you click is the word. "
-            "The second is an optional reading, which tells the model which word you "
-            "mean when it has several readings. Any others, such as a meaning, are "
-            "sent to the model but not displayed.",
+            "",  # set by _on_language_changed()
             self.selected_fields_label,
             self.choose_fields_button,
         )
@@ -340,16 +354,11 @@ class DecktalesWindow(QWidget):
             )
         )
 
-        # ===== Vocabulary level (JLPT N1 to N5) =====
+        # ===== Vocabulary level (the choices depend on the language) =====
         self.vocab_level_combobox = QComboBox()
-        # Listed from easiest to hardest, so N5 is the default
-        for jlpt_level in range(5, 0, -1):
-            self.vocab_level_combobox.addItem(f"N{jlpt_level}")
-
-        self._add_setting_card(
+        self.level_help_label = self._add_setting_card(
             "Level Vocabulary",
-            "Your JLPT level, which sets how difficult the story's grammar should be, "
-            "from N5 (easiest) to N1 (hardest).",
+            "",  # set by _on_language_changed()
             self.vocab_level_combobox,
         )
 
@@ -382,7 +391,31 @@ class DecktalesWindow(QWidget):
             format_value=lambda slider_value: f"{slider_value} words per card",
         )
 
+        # Fill in the parts that depend on the language, now and whenever it changes
+        self.language_combobox.currentIndexChanged.connect(self._on_language_changed)
+        self._on_language_changed()
+
         self.settings_layout.addStretch()
+
+    def _selected_language(self) -> Language:
+        """Return the language currently chosen in the settings panel."""
+        return LANGUAGES[self.language_combobox.currentData()]
+
+    def _on_language_changed(self, _index: int = 0) -> None:
+        """Update the levels, batch size and explanations that depend on the language."""
+        language = self._selected_language()
+
+        self.vocab_level_combobox.clear()
+        self.vocab_level_combobox.addItems(language.levels)  # the easiest is selected
+        self.level_help_label.setText(language.level_help)
+
+        self.batch_size_slider.setMaximum(language.max_batch_size)
+        self.batch_size_slider.setValue(language.default_batch_size)
+
+        self.fields_help_label.setText(
+            "The card fields sent to the model. The first one you click is the word. "
+            f"{language.second_field_help} Any others are sent to the model but not displayed."
+        )
 
     def _on_deck_selected(self, deck_name: str):
         """
@@ -426,7 +459,8 @@ class DecktalesWindow(QWidget):
             title="Choose fields to process",
             parent=self,
             help_text=(
-                "Click the word field first, then its reading if you have one. "
+                "Click the word field first, then its "
+                f"{self._selected_language().second_field} if you have one. "
                 "Fields are used in the order you click them."
             ),
         )
@@ -448,6 +482,7 @@ class DecktalesWindow(QWidget):
             deck_name=self.deck_combobox.currentText(),
             field_names=self.selected_field_names,
             model=self.model_combobox.currentData(),
+            language=self._selected_language(),
             vocab_level=self.vocab_level_combobox.currentText(),
             batch_size=self.batch_size_slider.value(),
             selection_ratio=self.selection_percentage_slider.value() / 100,
@@ -459,6 +494,7 @@ class DecktalesWindow(QWidget):
         deck_name: str,
         field_names: list[str],
         model: str,
+        language: Language,
         vocab_level: str,
         batch_size: int,
         selection_ratio: float,
@@ -473,9 +509,10 @@ class DecktalesWindow(QWidget):
         Args:
             deck_name: Name of the Anki deck (including subdecks automatically).
             field_names: Note fields to extract from each card: the word, then optionally
-                its reading. All of them are sent to the AI, but only those two are displayed.
+                its reading or meaning. All of them are sent to the AI, but only those two are displayed.
             model: Identifier of the AI model to use.
-            vocab_level: String like "N4" for the prompt.
+            language: Language of the story.
+            vocab_level: One of the language's levels, like "N4", for the prompt.
             batch_size: Number of cards per batch.
             selection_ratio: Fraction (0..1) of words to be used in the story (passed to prompt generator).
             story_length_factor: Requested story length in words per card (passed to prompt generator).
@@ -502,6 +539,7 @@ class DecktalesWindow(QWidget):
 
         # Prompt generator (builds the text prompt for the AI)
         prompt_generator = PromptGenerator(
+            language=language,
             vocab_level=vocab_level,
             story_length_factor=story_length_factor,
             selection_ratio=selection_ratio,
@@ -531,7 +569,7 @@ class DecktalesWindow(QWidget):
             words_title_label.setObjectName("settingTitle")
 
             words_editor = QTextEdit()
-            words_editor.setStyleSheet(EDITOR_STYLESHEET)
+            words_editor.setStyleSheet(editor_stylesheet(language))
             words_editor.setReadOnly(True)
             words_editor.setFixedHeight(160)
             words_editor.setHtml(format_words(batch_words))
@@ -543,6 +581,7 @@ class DecktalesWindow(QWidget):
             show_furigana_button.setToolTip(
                 "Show or hide the reading after each kanji in the story."
             )
+            show_furigana_button.setVisible(language.has_furigana)
 
             # Button to edit the prompt manually
             edit_prompt_button = QPushButton("Edit Prompt")
@@ -557,6 +596,7 @@ class DecktalesWindow(QWidget):
                     self._on_edit_prompt_clicked,
                     batch_index=batch_index,
                     batch_prompts=batch_prompts,
+                    language=language,
                 )
             )
 
@@ -579,7 +619,7 @@ class DecktalesWindow(QWidget):
             story_title_label.setObjectName("settingTitle")
 
             story_editor = QTextEdit()
-            story_editor.setStyleSheet(EDITOR_STYLESHEET)
+            story_editor.setStyleSheet(editor_stylesheet(language))
             story_editor.setReadOnly(True)
             story_editor.setPlaceholderText("Your story will appear here.")
 
@@ -612,12 +652,14 @@ class DecktalesWindow(QWidget):
             tab_widget.setLayout(tab_layout)
             self.batch_tabs.addTab(tab_widget, f"Batch {batch_index + 1}")
 
-    def _on_edit_prompt_clicked(self, batch_index: int, batch_prompts: list[str]):
+    def _on_edit_prompt_clicked(
+        self, batch_index: int, batch_prompts: list[str], language: Language
+    ):
         """
         Open a dialog to edit the prompt for a specific batch and update the list in place.
         """
         modified_prompt = PromptDialog.get_items(
-            prompt=batch_prompts[batch_index], parent=self
+            prompt=batch_prompts[batch_index], language=language, parent=self
         )
         if modified_prompt:
             batch_prompts[batch_index] = modified_prompt

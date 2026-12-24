@@ -1,6 +1,10 @@
 """Builds the prompt that asks the AI for a story from a batch of vocabulary."""
 
-from .utils import format_word_for_prompt
+# The add-on imports this module as part of its package; the daily job imports it on its own
+try:
+    from .core import format_word_for_prompt
+except ImportError:
+    from core import format_word_for_prompt
 
 
 class PromptGenerator:

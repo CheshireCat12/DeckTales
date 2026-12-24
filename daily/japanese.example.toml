@@ -1,14 +1,14 @@
-# Copy to ~/.config/decktales/config.toml and edit.
+# Default settings for Japanese. Copy to ~/.config/decktales/config.toml and edit.
 
 [anki]
 deck = "Japanese"              # includes its subdecks
-fields = ["Kanji", "Reading"]  # the word first, then its reading (or meaning, for German)
+fields = ["Kanji", "Reading"]  # the word first, then its reading if you have one
 
 [story]
-language = "japanese"          # or "german"
+language = "japanese"
 model = "gemini-3.8-flash"
-vocab_level = "N4"             # Japanese: N5 (easiest) to N1. German: A1 (easiest) to C2
-batch_size = 20                # cards per story; 40 or more works well for German
+vocab_level = "N4"             # N5 (easiest) to N1 (hardest)
+batch_size = 20                # cards per story
 selection_ratio = 0.9          # share of each batch the story should use
 story_length_factor = 10       # target story length, in words per card
 max_cards = 60                 # daily limit, which also limits Gemini requests

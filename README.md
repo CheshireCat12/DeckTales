@@ -121,11 +121,11 @@ You'll need a Gmail account to send from, an AnkiWeb account, and a Gemini API k
    .venv/bin/pip install -r requirements.txt
    ```
 
-3. **Add your settings.** Copy the example and edit it:
+3. **Add your settings.** Copy the defaults for your language, `japanese.example.toml` or `german.example.toml`, and edit at least the deck, fields, level and email addresses:
 
    ```sh
    mkdir -p ~/.config/decktales
-   cp config.example.toml ~/.config/decktales/config.toml
+   cp japanese.example.toml ~/.config/decktales/config.toml     # or german.example.toml
    nano ~/.config/decktales/config.toml
    ```
 
@@ -186,10 +186,10 @@ To update later, run `git pull` in `~/decktales`.
 
 Each settings file covers one deck and one language, so add a second file. You'll get one email per language.
 
-1. Copy your settings, then edit the copy's `deck`, `fields`, `language` and `vocab_level`:
+1. Keep Japanese in `config.toml`. Copy the German defaults, then edit the deck, fields, level and email addresses:
 
    ```sh
-   cp ~/.config/decktales/config.toml ~/.config/decktales/german.toml
+   cp ~/decktales/daily/german.example.toml ~/.config/decktales/german.toml
    nano ~/.config/decktales/german.toml
    ```
 
